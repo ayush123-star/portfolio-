@@ -5,8 +5,6 @@ import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
 
-const CONTENT_PATHS = ["src/data/portfolio.json", "public/uploads"];
-
 let activeSyncPromise = null;
 
 async function runGit(args, timeout = 25000) {
@@ -70,7 +68,14 @@ export async function getGitSyncState() {
 
 function existingContentPaths() {
   const cwd = process.cwd();
-  return CONTENT_PATHS.filter((rel) => existsSync(path.join(cwd, rel)));
+  const paths = [];
+  if (existsSync(path.join(/*turbopackIgnore: true*/ cwd, "src", "data", "portfolio.json"))) {
+    paths.push("src/data/portfolio.json");
+  }
+  if (existsSync(path.join(/*turbopackIgnore: true*/ cwd, "public", "uploads"))) {
+    paths.push("public/uploads");
+  }
+  return paths;
 }
 
 /**
