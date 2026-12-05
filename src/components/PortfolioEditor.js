@@ -292,7 +292,9 @@ export default function PortfolioEditor({ group, onClose }) {
       })
       .catch(() => {
         if (alive)
-          setError("Data load nahi hua. Check karo ki `npm run dev` chal raha hai.");
+          setError(
+            "Data load nahi hua. Check karo ki `npm run dev` chal raha hai aur browser me http://localhost:3000 khula hai.",
+          );
       });
     return () => {
       alive = false;

@@ -1,5 +1,10 @@
 import { readFile, writeFile } from "fs/promises";
 import path from "path";
+import {
+  fetchPortfolioContent,
+  getAdminSupabaseClient,
+  PORTFOLIO_TABLE,
+} from "@/lib/supabase";
 
 // Sirf local dev (npm run dev) mein chalega. Live/production pe 404.
 const FILE = path.join(process.cwd(), "src", "data", "portfolio.json");
@@ -29,8 +34,10 @@ const devOnly = (request) => {
 export async function GET(request) {
   const blocked = devOnly(request);
   if (blocked) return blocked;
-  const data = JSON.parse(await readFile(FILE, "utf8"));
-  return Response.json(data);
+
+  const fallback = JSON.parse(await readFile(FILE, "utf8"));
+  const { content } = await fetchPortfolioContent(fallback);
+  return Response.json(content);
 }
 
 export async function PUT(request) {
@@ -50,9 +57,41 @@ export async function PUT(request) {
     return Response.json({ error: "Wrong data shape" }, { status: 400 });
   }
 
-  // Poori file read karke sirf ek section badalna — taaki doosre sections na jaayein
-  const current = JSON.parse(await readFile(FILE, "utf8"));
-  current[section] = data;
-  await writeFile(FILE, JSON.stringify(current, null, 2) + "\n", "utf8");
+  const supabaseAdmin = getAdminSupabaseClient();
+  if (!supabaseAdmin) {
+    return Response.json(
+      {
+        error:
+          "SUPABASE_SECRET_KEY missing hai. my-app/.env.local mein Supabase Secret/Service-Role key add karke `npm run dev` restart karein.",
+      },
+      { status: 500 },
+    );
+  }
+
+  const { error } = await supabaseAdmin.from(PORTFOLIO_TABLE).upsert(
+    {
+      section,
+      data,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "section" },
+  );
+
+  if (error) {
+    return Response.json(
+      { error: `Supabase save error: ${error.message}` },
+      { status: 500 },
+    );
+  }
+
+  // Local fallback JSON bhi sync rakho
+  try {
+    const current = JSON.parse(await readFile(FILE, "utf8"));
+    current[section] = data;
+    await writeFile(FILE, JSON.stringify(current, null, 2) + "\n", "utf8");
+  } catch {
+    // Non-fatal if local fallback file write fails
+  }
+
   return Response.json({ ok: true });
 }
