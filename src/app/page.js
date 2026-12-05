@@ -7,16 +7,31 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import defaultContent from "@/data/portfolio.json";
-import { fetchPortfolioContent } from "@/lib/supabase";
-import PortfolioEditor, { EditBar } from "@/components/PortfolioEditor";
+import content from "@/data/portfolio.json";
+import PortfolioEditor, {
+  DevLiveSync,
+  EditBar,
+} from "@/components/PortfolioEditor";
 import MusicPlayer from "@/components/MusicPlayer";
 
 /* ================================================================
-   ✏️  DATA Supabase + src/data/portfolio.json se sync hota hai.
+   ✏️  DATA ab src/data/portfolio.json mein hai.
    Local (npm run dev) pe har section mein ✏️ Edit button se badlo;
-   changes seedha Supabase mein save hote hain aur har jagah dikhte hain.
+   live site pe ye edit buttons nahi dikhte.
    ================================================================ */
+
+const PROFILE = content.profile;
+const HERO_WORDS = content.heroWords;
+const ABOUT = content.about.text;
+const HIGHLIGHT = content.about.highlight;
+const WHAT_I_DO = content.whatIDo;
+const STACK = content.stack;
+const MARQUEE = content.marquee;
+const PROJECTS = content.projects;
+const ACTIVITIES = content.activities;
+const CERTIFICATES = content.certificates;
+const BACKGROUNDS = content.backgrounds;
+const MUSIC = content.music;
 
 const GREETINGS = ["Hello", "नमस्ते", "こんにちは", "Hola", "Bonjour"];
 
@@ -1728,11 +1743,14 @@ function WidCard({ c, open, onOpen }) {
   );
 }
 
+const ABOUT_WORDS = ABOUT.split(" ");
+const isHighlight = (w) =>
+  HIGHLIGHT.some((h) => w.toLowerCase().startsWith(h.toLowerCase()));
+
 /* ================================================================
    MAIN PAGE
    ================================================================ */
 export default function Portfolio() {
-  const [content, setContent] = useState(defaultContent);
   const [loading, setLoading] = useState(true);
   const [greet, setGreet] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1753,44 +1771,6 @@ export default function Portfolio() {
   const activeRef = useRef("home");
   const scrolledRef = useRef(false);
   const phaseRef = useRef(0);
-
-  const PROFILE = content.profile || defaultContent.profile;
-  const HERO_WORDS = content.heroWords || defaultContent.heroWords;
-  const ABOUT = content.about?.text ?? defaultContent.about.text;
-  const HIGHLIGHT = content.about?.highlight || defaultContent.about.highlight;
-  const WHAT_I_DO = content.whatIDo || defaultContent.whatIDo;
-  const STACK = content.stack || defaultContent.stack;
-  const MARQUEE = content.marquee || defaultContent.marquee;
-  const PROJECTS = content.projects || defaultContent.projects;
-  const ACTIVITIES = content.activities || defaultContent.activities;
-  const CERTIFICATES = content.certificates || defaultContent.certificates;
-  const BACKGROUNDS = content.backgrounds || defaultContent.backgrounds;
-  const MUSIC = content.music || defaultContent.music;
-  const ABOUT_WORDS = ABOUT.split(" ");
-  const isHighlight = (w) =>
-    HIGHLIGHT.some((h) => w.toLowerCase().startsWith(h.toLowerCase()));
-
-  // Live sync from Supabase so changes made in local VS Code appear everywhere
-  useEffect(() => {
-    let alive = true;
-    const syncFromSupabase = async () => {
-      try {
-        const { content: latest, source } =
-          await fetchPortfolioContent(defaultContent);
-        if (alive && source === "supabase") {
-          setContent(latest);
-        }
-      } catch {
-        // Keep local snapshot fallback if network is unavailable
-      }
-    };
-    syncFromSupabase();
-    window.addEventListener("focus", syncFromSupabase);
-    return () => {
-      alive = false;
-      window.removeEventListener("focus", syncFromSupabase);
-    };
-  }, []);
 
   const T = THEMES[theme] || THEMES.sky;
   // Year is read on the client only, so prerender doesn't capture the build date
@@ -2503,6 +2483,8 @@ export default function Portfolio() {
       </footer>
 
       {copied && <div className="toast">Email copied ✓</div>}
+
+      <DevLiveSync />
 
       {editGroup && (
         <PortfolioEditor group={editGroup} onClose={() => setEditGroup(null)} />

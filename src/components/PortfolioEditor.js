@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /* ================================================================
    ✏️ IN-SITE EDITOR
@@ -292,9 +292,7 @@ export default function PortfolioEditor({ group, onClose }) {
       })
       .catch(() => {
         if (alive)
-          setError(
-            "Data load nahi hua. Check karo ki `npm run dev` chal raha hai aur browser me http://localhost:3000 khula hai.",
-          );
+          setError("Data load nahi hua. Check karo ki `npm run dev` chal raha hai.");
       });
     return () => {
       alive = false;
@@ -345,9 +343,38 @@ export default function PortfolioEditor({ group, onClose }) {
           throw new Error(data.error || "Save fail hua");
         }
       }
-      // Same jagah pe rehne ke liye scroll position yaad rakho
+      const syncRes = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "content",
+          message: `chore(content): update ${EDIT_GROUPS[group].label}`,
+        }),
+      });
+      const syncData = await syncRes.json().catch(() => ({}));
+
+      // Same jagah pe rehne ke liye scroll position + sync notice yaad rakho
       try {
         sessionStorage.setItem("pf-scroll", String(window.scrollY));
+        if (syncRes.ok) {
+          sessionStorage.setItem(
+            "pf-sync-notice",
+            JSON.stringify({
+              ok: true,
+              text: "Saved & live site pe bhej diya! Vercel ~45s mein update ho jayega.",
+            }),
+          );
+        } else {
+          sessionStorage.setItem(
+            "pf-sync-notice",
+            JSON.stringify({
+              ok: false,
+              text:
+                syncData?.error ||
+                "Local save ho gaya, par live site sync fail hua.",
+            }),
+          );
+        }
       } catch {}
       window.location.reload();
     } catch (e) {
@@ -470,7 +497,7 @@ export default function PortfolioEditor({ group, onClose }) {
               onClick={save}
               disabled={!drafts || busy}
             >
-              {busy ? "Saving…" : "Save changes"}
+              {busy ? "Saving & syncing…" : "Save changes"}
             </button>
           </div>
         </div>
@@ -478,6 +505,194 @@ export default function PortfolioEditor({ group, onClose }) {
     </div>
   );
 }
+
+export function DevLiveSync() {
+  const [status, setStatus] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [autoSync, setAutoSync] = useState(false);
+  const syncingRef = useRef(false);
+
+  const publishAll = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "all" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Live site sync fail hua");
+      }
+      setNotice({
+        ok: true,
+        text: data.pushed
+          ? "Live site pe push ho gaya! Vercel ~45s mein update hoga."
+          : "Live site pehle se up-to-date hai.",
+      });
+      const stateRes = await fetch("/api/sync");
+      if (stateRes.ok) {
+        setStatus(await stateRes.json());
+      }
+    } catch (e) {
+      setNotice({ ok: false, text: e.message || "Sync fail hua" });
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, []);
+
+  const refreshStatus = useCallback(
+    async (allowAuto = false) => {
+      try {
+        const res = await fetch("/api/sync");
+        if (!res.ok) return;
+        const next = await res.json();
+        setStatus(next);
+        if (allowAuto && (next.dirty || next.ahead > 0)) {
+          await publishAll();
+        }
+      } catch {
+        // Ignore transient dev server reloads
+      }
+    },
+    [publishAll],
+  );
+
+  useEffect(() => {
+    if (!IS_DEV) return;
+    const init = setTimeout(() => {
+      try {
+        if (localStorage.getItem("pf-auto-sync") === "1") {
+          setAutoSync(true);
+        }
+        const savedNotice = sessionStorage.getItem("pf-sync-notice");
+        if (savedNotice) {
+          sessionStorage.removeItem("pf-sync-notice");
+          setNotice(JSON.parse(savedNotice));
+        }
+      } catch {}
+      refreshStatus(false);
+    }, 0);
+
+    const onFocus = () => {
+      let autoEnabled = false;
+      try {
+        autoEnabled = localStorage.getItem("pf-auto-sync") === "1";
+      } catch {}
+      refreshStatus(autoEnabled);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
+    const iv = setInterval(() => {
+      if (document.visibilityState === "visible") refreshStatus(false);
+    }, 5000);
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(init);
+      clearInterval(iv);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (!notice || !notice.ok) return;
+    const t = setTimeout(() => setNotice(null), 6500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  if (!IS_DEV) return null;
+
+  const toggleAuto = () => {
+    const next = !autoSync;
+    setAutoSync(next);
+    try {
+      localStorage.setItem("pf-auto-sync", next ? "1" : "0");
+    } catch {}
+    if (next && status && (status.dirty || status.ahead > 0)) {
+      publishAll();
+    }
+  };
+
+  const pending = Boolean(status && (status.dirty || status.ahead > 0));
+  const count = status?.files?.length || status?.ahead || 0;
+
+  if (!pending && !notice && !syncing && !autoSync) return null;
+
+  return (
+    <div className="dev-sync">
+      <style dangerouslySetInnerHTML={{ __html: SYNC_CSS }} />
+      {notice && (
+        <div className={`dev-sync-msg${notice.ok ? " ok" : " err"}`}>
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            className="dev-sync-x"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {(pending || syncing || autoSync) && (
+        <div className="dev-sync-bar">
+          <span className={`dev-dot${pending ? " warn" : " ok"}`} />
+          <span className="dev-sync-lbl">
+            {syncing
+              ? "Live site pe bhej raha hoon…"
+              : pending
+                ? `Local changes (${count})`
+                : "Live synced"}
+          </span>
+          {pending && (
+            <button
+              type="button"
+              className="dev-sync-btn"
+              onClick={publishAll}
+              disabled={syncing}
+            >
+              {syncing ? "Publishing…" : "Publish Live"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`dev-sync-auto${autoSync ? " on" : ""}`}
+            onClick={toggleAuto}
+            title="VS Code file edits bhi focus wapas aane par auto-push ho jayenge"
+          >
+            Auto: {autoSync ? "ON" : "OFF"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SYNC_CSS = `
+.dev-sync{position:fixed;right:24px;bottom:76px;z-index:45;display:grid;gap:8px;justify-items:end;font-family:inherit;max-width:min(360px,calc(100vw - 32px))}
+.dev-sync-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:999px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);box-shadow:0 12px 32px -12px rgba(0,0,0,.45);font-size:12px}
+.dev-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.dev-dot.warn{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22)}
+.dev-dot.ok{background:#10b981}
+.dev-sync-lbl{font-weight:600;white-space:nowrap}
+.dev-sync-btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:5px 11px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.dev-sync-btn:disabled{opacity:.6;cursor:wait}
+.dev-sync-auto{background:var(--bg3);color:var(--muted);border:1px solid var(--line2);border-radius:999px;padding:4px 9px;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.dev-sync-auto.on{border-color:#10b981;color:#10b981}
+.dev-sync-msg{display:flex;align-items:center;gap:8px;padding:9px 13px;border-radius:12px;font-size:12px;font-weight:600;box-shadow:0 12px 30px -12px rgba(0,0,0,.45);background:var(--bg2);border:1px solid var(--line2)}
+.dev-sync-msg.ok{border-color:rgba(16,185,129,.45);color:#10b981}
+.dev-sync-msg.err{border-color:rgba(220,38,38,.45);color:#ef4444}
+.dev-sync-x{background:none;border:0;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+@media (max-width:600px){.dev-sync{right:14px;bottom:70px}}
+`;
 
 const ED_CSS = `
 .ed-bar{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:1200px;margin:0 auto;padding:4px 20px 12px;position:relative;z-index:5}
