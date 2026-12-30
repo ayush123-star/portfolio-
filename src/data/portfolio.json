@@ -275,6 +275,30 @@
       ],
       "live": "https://ayush123-star.github.io/Advanced-CSS3-Responsive-Architecture/",
       "code": "https://github.com/ayush123-star"
+    },
+    {
+      "title": "MITS Canteen",
+      "type": "Full-Stack · Real-Time · Deployed",
+      "emoji": "🍔",
+      "description": "A full-stack smart campus canteen food ordering and live token management platform built for MITS to eliminate waiting queues during campus lecture breaks.",
+      "points": [
+        "Built a zero-queue campus pre-ordering flow with scheduled break pickup slots, coupon validation, dish customization, and 1-click reorders.",
+        "Implemented unique digital tokens and scannable QR verification passes for contactless pickup at canteen counters.",
+        "Engineered a real-time public Live Token Display TV board with instant Socket.IO updates and Web Speech API voice announcements.",
+        "Developed an Admin Operations Portal with live order dispatch alerts, QR pickup scanning, stock toggles, rush-hour buffers, and sales analytics.",
+        "Secured student and admin workflows using JWT authentication, Google OAuth, and a React.js, Express.js, and MongoDB stack deployed on Vercel."
+      ],
+      "tags": [
+        "React.js",
+        "Tailwind CSS",
+        "Node.js",
+        "Express.js",
+        "MongoDB",
+        "Socket.IO",
+        "Vercel"
+      ],
+      "live": "https://mits-canteen.vercel.app",
+      "code": "https://github.com/ayush123-star/Mits-Canteen"
     }
   ],
   "activities": [
